@@ -9,7 +9,9 @@ use sha3::digest::XofReader;
 
 mod montgomery;
 
-pub(crate) use montgomery::{
+use montgomery as kernels;
+
+pub(crate) use kernels::{
     PreparedNtt, matrix_multiply, matrix_transpose_multiply, multiply_accumulate, prepare,
 };
 
@@ -126,7 +128,7 @@ where
         }
     }
 
-    Polynomial::new(montgomery::canonicalize(&f))
+    Polynomial::new(kernels::canonicalize(&f))
 }
 
 pub(crate) fn sample_poly_vec_cbd<Eta, K>(sigma: &B32, start_n: u8) -> Vector<K>
@@ -155,7 +157,7 @@ impl Ntt for Polynomial {
     type Output = NttPolynomial;
 
     fn ntt(&self) -> NttPolynomial {
-        montgomery::ntt(&self.0)
+        kernels::ntt(&self.0)
     }
 }
 
@@ -169,12 +171,12 @@ impl<K: ArraySize> Ntt for Vector<K> {
 
 /// `a + b` in `R_q`.
 pub(crate) fn poly_add(a: &Polynomial, b: &Polynomial) -> Polynomial {
-    Polynomial::new(montgomery::add(&a.0, &b.0))
+    Polynomial::new(kernels::add(&a.0, &b.0))
 }
 
 /// `a - b` in `R_q`.
 pub(crate) fn poly_sub(a: &Polynomial, b: &Polynomial) -> Polynomial {
-    Polynomial::new(montgomery::sub(&a.0, &b.0))
+    Polynomial::new(kernels::sub(&a.0, &b.0))
 }
 
 /// `a + b` for vectors over `R_q`.
@@ -185,7 +187,7 @@ pub(crate) fn vector_add<K: ArraySize>(a: &Vector<K>, b: &Vector<K>) -> Vector<K
 /// `a + b` for vectors over `T_q`.
 pub(crate) fn ntt_vector_add<K: ArraySize>(a: &NttVector<K>, b: &NttVector<K>) -> NttVector<K> {
     NttVector::new(Array::from_fn(|i| {
-        NttPolynomial::new(montgomery::add(&a.0[i].0, &b.0[i].0))
+        NttPolynomial::new(kernels::add(&a.0[i].0, &b.0[i].0))
     }))
 }
 
@@ -202,7 +204,7 @@ impl NttInverse for NttPolynomial {
     type Output = Polynomial;
 
     fn ntt_inverse(&self) -> Polynomial {
-        Polynomial::new(montgomery::ntt_inverse(&self.0))
+        Polynomial::new(kernels::ntt_inverse(&self.0))
     }
 }
 
