@@ -7,9 +7,15 @@ use array::{Array, ArraySize, typenum::U1};
 use module_lattice::{Field, MultiplyNtt, Truncate};
 use sha3::digest::XofReader;
 
+#[cfg(not(target_os = "zkvm"))]
 mod montgomery;
+#[cfg(target_os = "zkvm")]
+mod zkvm;
 
+#[cfg(not(target_os = "zkvm"))]
 use montgomery as kernels;
+#[cfg(target_os = "zkvm")]
+use zkvm as kernels;
 
 pub(crate) use kernels::{
     PreparedNtt, matrix_multiply, matrix_transpose_multiply, multiply_accumulate, prepare,
