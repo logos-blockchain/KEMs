@@ -190,3 +190,114 @@ pub(crate) fn matrix_transpose_multiply<K: ArraySize>(
         accumulate(rows.iter().map(|row| &row.0[i]).zip(v.iter()))
     }))
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "tests"
+)]
+mod tests {
+    use super::super::{
+        Polynomial,
+        test::{
+            multiply_accumulate_reference, ntt_inverse_reference, ntt_reference, pseudo_random_poly,
+        },
+    };
+    use super::*;
+    use array::typenum::{U3, U4};
+
+    /// Random, constant and alternating polynomials.
+    fn inputs() -> [Array<Elem, U256>; 210] {
+        const FILLS: [u16; 4] = [0, 1, BaseField::Q - 1, (BaseField::Q - 1) / 2];
+        core::array::from_fn(|n| match n {
+            0..200 => pseudo_random_poly(n as u64),
+            200..204 => Array::from_fn(|_| Elem::new(FILLS[n - 200])),
+            _ => Array::from_fn(|i| {
+                Elem::new(if (i + n) % 2 == 0 {
+                    BaseField::Q - 1
+                } else {
+                    0
+                })
+            }),
+        })
+    }
+
+    #[test]
+    fn kernels_match_reference() {
+        let inputs = inputs();
+
+        for coeffs in &inputs {
+            assert_eq!(ntt(coeffs), ntt_reference(&Polynomial::new(*coeffs)));
+            assert_eq!(
+                Polynomial::new(ntt_inverse(coeffs)),
+                ntt_inverse_reference(&NttPolynomial::new(*coeffs))
+            );
+        }
+
+        for pair in inputs.chunks_exact(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            assert_eq!(add(a, b), Array::from_fn(|i| a[i] + b[i]));
+            assert_eq!(sub(a, b), Array::from_fn(|i| a[i] - b[i]));
+        }
+
+        for group in inputs.chunks_exact(6) {
+            let a: NttVector<U3> = NttVector::new(Array::from_fn(|i| NttPolynomial::new(group[i])));
+            let b: NttVector<U3> =
+                NttVector::new(Array::from_fn(|i| NttPolynomial::new(group[i + 3])));
+            assert_eq!(
+                multiply_accumulate(&a, &prepare(&b)),
+                multiply_accumulate_reference(&a, &b)
+            );
+        }
+    }
+
+    #[test]
+    fn canonicalize_matches_definition() {
+        let q = BaseField::Q.cast_signed();
+        for start in (-q..q).step_by(256) {
+            let f: [i16; 256] = core::array::from_fn(|i| (start + i as i16).min(q - 1));
+            let out = canonicalize(&f);
+            for (x, y) in f.iter().zip(out.iter()) {
+                assert_eq!(i32::from(y.0), i32::from(*x).rem_euclid(i32::from(q)));
+            }
+        }
+    }
+
+    /// Largest possible sums stay below `2^32`.
+    #[test]
+    fn multiply_accumulate_extremes() {
+        let max = Elem::new(BaseField::Q - 1);
+        let a: NttVector<U4> = NttVector::new(Array::from_fn(|_| {
+            NttPolynomial::new(Array::from_fn(|_| max))
+        }));
+        for b in [max, Elem::new(1), Elem::new(0), Elem::new(1665)] {
+            let v: NttVector<U4> = NttVector::new(Array::from_fn(|_| {
+                NttPolynomial::new(Array::from_fn(|_| b))
+            }));
+            assert_eq!(
+                multiply_accumulate(&a, &prepare(&v)),
+                multiply_accumulate_reference(&a, &v)
+            );
+        }
+    }
+
+    #[test]
+    fn matrix_products_match_reference() {
+        let inputs = inputs();
+        let rows: Array<NttVector<U3>, U3> = Array::from_fn(|i| {
+            NttVector::new(Array::from_fn(|j| NttPolynomial::new(inputs[3 * i + j])))
+        });
+        let v: NttVector<U3> =
+            NttVector::new(Array::from_fn(|j| NttPolynomial::new(inputs[9 + j])));
+        let prepared = prepare(&v);
+
+        let product = matrix_multiply(&rows, &prepared);
+        let transposed = matrix_transpose_multiply(&rows, &prepared);
+        for i in 0..3 {
+            assert_eq!(product.0[i], multiply_accumulate_reference(&rows[i], &v));
+            let column: NttVector<U3> = NttVector::new(Array::from_fn(|j| rows[j].0[i].clone()));
+            assert_eq!(transposed.0[i], multiply_accumulate_reference(&column, &v));
+        }
+    }
+}

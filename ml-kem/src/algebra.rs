@@ -9,7 +9,7 @@ use sha3::digest::XofReader;
 
 #[cfg(not(target_os = "zkvm"))]
 mod montgomery;
-#[cfg(target_os = "zkvm")]
+#[cfg(any(target_os = "zkvm", test))]
 mod zkvm;
 
 #[cfg(not(target_os = "zkvm"))]
@@ -413,7 +413,7 @@ mod test {
         clippy::cast_possible_truncation,
         clippy::integer_division_remainder_used
     )]
-    fn pseudo_random_poly(seed: u64) -> Array<Elem, U256> {
+    pub(super) fn pseudo_random_poly(seed: u64) -> Array<Elem, U256> {
         let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
         Array::from_fn(|_| {
             x ^= x << 13;
